@@ -1,0 +1,64 @@
+name: Build iOS IPA (VoIP CallRec)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Unsigned iOS IPA on macOS
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build iOS Release (unsigned ARM64)
+        run: |
+          xcodebuild \
+            -project VoIPCallRec.xcodeproj \
+            -scheme VoIPCallRec \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Verify Info.plist inside built app
+        run: |
+          PLIST="build/DerivedData/Build/Products/Release-iphoneos/VoIPCallRec.app/Info.plist"
+          plutil -p "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$PLIST" | grep -q "^audio$"
+          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen:UIColorName" "$PLIST" | grep -q "^LaunchBackground$"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST" >/dev/null
+          echo "Info.plist verified successfully"
+
+      - name: Package .ipa artifact
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/VoIPCallRec.app build/ipa/Payload/
+          cd build/ipa
+          zip -r ../VoIPCallRec-unsigned.ipa Payload
+          ls -lh ../VoIPCallRec-unsigned.ipa
+
+      - name: Upload VoIPCallRec-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoIPCallRec-iOS-IPA
+          path: build/VoIPCallRec-unsigned.ipa
+          retention-days: 30
